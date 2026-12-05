@@ -1,0 +1,90 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>안전 한 걸음 · 학생 안전 안내</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf4f2;color:#162f32;font:16px/1.6 system-ui,sans-serif}main{max-width:860px;margin:auto;padding:18px}header,section{border-radius:18px;padding:clamp(16px,4vw,30px);background:white;margin-bottom:14px}header{background:#123e42;color:white}h1,h2,p{margin:0 0 .55em}h1{font-size:2rem}h2{font-size:1.25rem}label{display:block;margin:8px 0}input,select,button,a.btn{font:inherit;border-radius:9px;padding:9px 13px}input[type=text]{width:100%;border:1px solid #718684}button,a.btn{border:1px solid #809993;color:#143c39;background:white;cursor:pointer;display:inline-block;margin:3px;text-decoration:none}button:hover,a.btn:hover{background:#e3f4ed}button[aria-pressed=true],button.primary{background:#176451;color:white}a{color:#13594e}a.call{background:#9b302c;color:white}#calls{position:sticky;top:0;background:#fff4ef;z-index:1;padding:10px;border-radius:12px;margin-bottom:12px}#cardText{font-size:1.35rem;font-weight:650}small{display:block}.warning{border-left:4px solid #a96023;padding-left:12px}#feedback,#notice{font-weight:600;color:#22594f}[hidden]{display:none!important}:focus-visible{outline:3px solid #e29024}details{margin:12px 0}#scenarioGrid{display:flex;flex-wrap:wrap;gap:3px}
+</style><main>
+<header><h1>안전 한 걸음</h1><p>학교에서 배운 행동 순서를 상황에 맞게 확인해요.</p></header>
+<section><button id="training">모의훈련</button><button id="live">실제 상황</button>
+<p id="modeDesc"></p><label>내 학년 <select id="grade"><option>초등 1~2학년</option><option>초등 3~4학년</option><option>초등 5~6학년</option><option>중학생</option><option>고등학생</option></select></label></section>
+<div id="calls" hidden><strong>위급하면 지금 신고하세요.</strong> <a class="btn call" href="tel:119">119 소방·구급</a><a class="btn" href="tel:112">112 경찰</a><small>전화 기능이 없는 기기에서는 주변 전화로 신고하세요. 구조대의 지시를 먼저 따르세요.</small></div>
+<section><h2>어떤 상황인가요?</h2><div id="scenarioGrid"></div>
+<details id="queryBox"><summary>상황을 글이나 음성으로 입력</summary><label for="query">무슨 일이 있었나요?</label><input type="text" id="query" maxlength="300" placeholder="예: 학교 복도에서 연기가 나요">
+<label id="aiLabel" hidden><input type="checkbox" id="ai"> 훈련 문장이 검색되지 않으면 OpenAI로 보내 후보 찾기 (개인정보 입력 금지)</label>
+<button id="search">관련 상황 찾기</button><button id="mic">음성 입력</button><small>음성 입력은 브라우저 음성 서비스에 전송될 수 있어요.</small>
+<p id="notice" role="status"></p><div id="results"></div></details></section>
+<section id="panel" hidden><h2 id="title"></h2><p id="scene"></p><div id="review"><b id="quiz"></b><div id="options"></div><p id="feedback" role="status"></p></div>
+<div id="steps"><label id="branchLabel" hidden>현재 상태 <select id="branch"></select></label><small id="progress"></small><p id="cardText" aria-live="polite"></p><p class="warning" id="warning"></p><button id="prev">이전</button><button id="next" class="primary">다음 안내</button><button id="voice">이 단계 듣기</button><p id="voiceStatus" role="status"></p></div>
+<p><a id="source" target="_blank" rel="noopener">행동요령 출처 열기 ↗</a></p>
+<div id="aedBox" hidden><h2>주변 AED</h2><p>신고와 가슴압박을 먼저 시작하고, 다른 사람에게 AED를 부탁하세요.</p><button id="locate">내 위치 1회 사용에 동의하고 조회</button><small>좌표는 실행 서버으로 보내 거리 계산에만 사용합니다. 설치 장소의 개방 여부는 현장에서 확인하세요.</small><p role="status" id="aedResult"></p></div></section>
+<section id="record"><h2>나의 훈련 기록</h2><p id="score" aria-live="polite"></p><div id="retryList"></div><small>틀렸던 문제는 다시 열어 첫 시도에 맞히면 복습 목록에서 빠져요. 새로고침하면 기록이 초기화돼요.</small></section>
+<section><h2>오프라인 기본 안내</h2><p id="offlineDesc">미리 저장하면 서버 연결이 끊겨도 카드와 모의훈련을 열 수 있어요.</p><a id="download" href="offline.html" download="학생안전_오프라인.html">기본 안내 HTML 저장</a></section></main>
+<script>
+"use strict";
+const cards=__CARDS__, offline=__OFFLINE__, aiReady=__AI__, aedReady=__AED__;
+const el=id=>document.getElementById(id);
+let training=true,current=null,step=0,unlocked=false,version=0,listener=null,searchSeq=0;
+const role=["가까운 어른 한 명을 가리켜 도와 달라고 해요.","믿을 수 있는 어른에게 본 것과 장소를 말해요.","주변 사람에게 구체적으로 도움을 부탁하고 내 위치를 설명해요.","신고할 때 장소와 직접 본 상태를 구분해 말해요.","주변 사람과 신고·안내 역할을 나누고 상황 변화를 구조대에 알려요."];
+function button(parent,label,action){const b=document.createElement("button");b.textContent=label;b.onclick=action;parent.append(b);return b}
+function text(id,value){el(id).textContent=value}
+function stopAudio(){window.speechSynthesis?.cancel();if(listener){listener.abort();listener=null}}
+function localSearch(q){const norm=s=>s.toLowerCase().replace(/[^가-힣a-z0-9]/g,"");return Object.keys(cards).map(k=>[k,[...new Set([cards[k].title,...cards[k].keys].map(norm))].reduce((a,t)=>a+(norm(q).includes(t)?t.length:0),0)]).filter(p=>p[1]).sort((a,b)=>b[1]-a[1]).slice(0,3).map(p=>p[0])}
+function clearResults(){searchSeq++;el("results").replaceChildren();text("notice","")}
+const attempts=new Map(), revisit=new Set();
+let answered=false;
+function showRecord(){
+ el("record").hidden=!training;
+ const completed=[...attempts.values()].filter(Boolean).length;
+ text("score","풀어 본 상황 "+attempts.size+" / 10 · 첫 시도 정답 "+completed+" · 다시 풀 문제 "+revisit.size);
+ el("retryList").replaceChildren();
+ for(const id of revisit)button(el("retryList"),cards[id].title+" 다시 풀기",()=>select(id));
+}
+function markAnswer(id,correct){
+ if(!answered){
+   if(!attempts.has(id))attempts.set(id,correct);
+   if(correct)revisit.delete(id);else revisit.add(id);
+   answered=true;showRecord();
+ }
+}
+function mode(value){training=value;showRecord();version++;stopAudio();current=null;clearResults();el("query").value="";el("ai").checked=false;el("panel").hidden=true;el("calls").hidden=value;
+ el("training").setAttribute("aria-pressed",String(value));el("live").setAttribute("aria-pressed",String(!value));
+ text("modeDesc",value?"연습할 상황을 골라 퀴즈를 풀어 보세요.":"실제 상황 안내 · 안전한 곳에서 필요한 카드를 선택하세요.");
+ el("aiLabel").hidden=!value||!aiReady||offline}
+const branches={
+ quake:[["장소를 모르겠어요",null],["실내에 있어요","튼튼한 탁자 아래에서 몸을 보호하고 흔들림이 멈출 때까지 기다려요."],["밖에 있어요","건물 외벽과 떨어지는 물건에서 멀어져 머리를 보호해요."]],
+ choke:[["아직 모르겠어요",null],["힘차게 기침할 수 있어요","계속 기침하도록 격려하고 곁에서 지켜봐요. 숨을 쉬기 어려워지면 즉시 119에 신고해요."],["말·기침·호흡이 어려워요","지금 119에 스피커폰으로 전화해요. 환자의 나이를 알리고 가까운 어른을 불러요."],["아기가 울거나 숨을 쉬지 못해요","즉시 119에 전화해 아기라고 말하고 영아에 맞는 지시를 받아요. 가까운 어른을 불러요."]]
+};
+function select(k){answered=false;version++;stopAudio();current=k;step=0;unlocked=!training;clearResults();el("panel").hidden=false;text("feedback","");text("aedResult","");text("voiceStatus","");
+ const opts=branches[k]||[];el("branch").replaceChildren(...opts.map(([name],i)=>new Option(name,i)));el("branchLabel").hidden=!opts.length;
+ const c=cards[k];text("title",c.title);text("scene",training?c.scene:"");text("quiz",c.quiz);el("source").href=c.source;el("options").replaceChildren();
+ c.choices.forEach((choice,i)=>button(el("options"),choice,()=>{if(unlocked)return;markAnswer(k,i===c.correct);if(i===c.correct){unlocked=true;text("feedback","맞았어요. 아래에서 행동 순서를 복습해요.");render()}else{text("feedback","다시 생각해 보세요. "+c.avoid)}}));
+ render();el("panel").scrollIntoView({block:"nearest"})}
+function lines(){const c=cards[current],g=el("grade").selectedIndex;const branch=branches[current]?.[el("branch").selectedIndex]?.[1];return [branch||(g<=1?c.first:c.detail),c.follow,role[g]]}
+function render(){if(!current)return;const c=cards[current],a=lines();
+ el("review").hidden=!training;el("steps").hidden=!unlocked;text("progress",(training?"복습 ":"행동 ")+(step+1)+" / "+a.length);
+ text("cardText",a[step]);text("warning",c.avoid);el("prev").disabled=step===0;el("next").disabled=step===a.length-1;text("next",step===a.length-1?"마지막 안내":"다음 안내");
+ el("aedBox").hidden=current!=="cardiac"||training;el("locate").disabled=offline||!aedReady;
+ if(!el("aedBox").hidden&&el("locate").disabled)text("aedResult",offline?"오프라인에서는 위치를 조회할 수 없어요.":"AED 키 미설정 · 주변 직원이나 119에 설치 위치를 문의하세요.")}
+async function api(path,body){const res=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!res.ok)throw Error();return res.json()}
+el("search").onclick=async()=>{clearResults();const q=el("query").value.trim(),token=searchSeq;if(!q){text("notice","상황을 입력하거나 위에서 직접 선택하세요.");return}
+ text("notice","관련 상황을 찾고 있어요.");let keys=localSearch(q);
+ if(!offline){try{keys=await api("search",{query:q,training_ai:training&&el("ai").checked})}catch{}}
+ if(token!==searchSeq)return;text("notice",keys.length?"맞는 상황을 직접 선택하세요.":"일치하는 상황을 찾지 못했어요. 위에서 직접 선택하세요.");
+ keys.filter(k=>cards[k]).forEach(k=>button(el("results"),cards[k].title,()=>select(k)))};
+el("query").oninput=clearResults;el("query").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)el("search").click()};
+el("mic").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){text("notice","이 브라우저는 음성 입력을 지원하지 않아요. 글로 입력하세요.");return}
+ stopAudio();const rec=new SR(),token=version;listener=rec;rec.lang="ko-KR";
+ rec.onresult=e=>{if(token===version){clearResults();el("query").value=e.results[0][0].transcript.slice(0,300);text("notice","내용을 확인한 후 관련 상황 찾기를 누르세요.")}};
+ rec.onerror=()=>{if(token===version)text("notice","음성 입력이 중단됐어요. 글로 입력할 수 있어요.")};try{rec.start();text("notice","듣고 있어요.")}catch{text("notice","마이크를 사용할 수 없어요.")}};
+el("voice").onclick=()=>{if(!window.speechSynthesis){text("voiceStatus","이 브라우저는 읽어주기를 지원하지 않아요.");return}
+ stopAudio();const msg=new SpeechSynthesisUtterance(el("cardText").textContent+" "+el("warning").textContent);msg.lang="ko-KR";msg.onerror=()=>text("voiceStatus","읽어주기가 중단됐어요.");window.speechSynthesis.speak(msg)};
+el("locate").onclick=()=>{let token=version;if(!navigator.geolocation){text("aedResult","이 브라우저에서 위치를 확인할 수 없어요.");return}
+ text("aedResult","위치 권한을 확인하고 있어요.");navigator.geolocation.getCurrentPosition(async p=>{if(token!==version)return;
+ try{const data=await api("aed",{lat:p.coords.latitude,lon:p.coords.longitude});if(token!==version)return;text("aedResult",data.items.length?data.items.map(r=>r.label+" (직선거리 약 "+r.metres+"m)").join(" / "):data.status)}
+ catch{if(token===version)text("aedResult","위치 조회에 실패했어요. 주변 직원이나 119에 문의하세요.")}},()=>{if(token===version)text("aedResult","위치 권한 또는 수신 상태를 확인하세요. 주변 직원이나 119에도 문의할 수 있어요.")},{timeout:8000,maximumAge:0})};
+el("training").onclick=()=>mode(true);el("live").onclick=()=>mode(false);el("grade").onchange=()=>{stopAudio();render()};
+el("branch").onchange=()=>{stopAudio();step=0;render()};
+el("prev").onclick=()=>{if(step>0){stopAudio();step--;render()}};el("next").onclick=()=>{if(step<lines().length-1){stopAudio();step++;render()}};
+Object.entries(cards).forEach(([k,c])=>button(el("scenarioGrid"),c.title,()=>select(k)));
+if(offline){el("download").hidden=true;text("offlineDesc","저장한 기본 안내를 보고 있어요. 위치 조회와 온라인 AI 기능은 온라인 실행 화면에서 이용하세요.")}
+mode(true);
+</script></html>

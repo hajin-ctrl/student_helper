@@ -1,0 +1,2 @@
+# Optional workflow engine. The built-in route uses Python's standard library.
+langgraph>=1,<2

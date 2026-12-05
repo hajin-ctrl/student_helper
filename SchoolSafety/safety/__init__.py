@@ -1,0 +1,1 @@
+"""School safety education application."""
